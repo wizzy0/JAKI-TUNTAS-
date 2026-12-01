@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+:root {
+  --bg-app: #f3f5f7;
+  --bg-desktop: #e5e9ee;
+  --bg-card: #ffffff;
+  --bg-subtle: #eef2f5;
+  --border-hairline: #d8e0e8;
+  --text-primary: #14202b;
+  --text-secondary: #5b6b7a;
+  --accent-primary: #0b6e8a;
+  --accent-primary-hover: #095970;
+  --accent-primary-soft: #e6f3f7;
+  --status-success: #1a7f4b;
+  --status-success-soft: #e8f5ee;
+  --status-amber: #b45309;
+  --status-amber-soft: #fef3e2;
+  --status-danger: #b42318;
+  --status-danger-soft: #fdecec;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-app: #0f171f;
+    --bg-desktop: #090e14;
+    --bg-card: #17222d;
+    --bg-subtle: #1e2c3a;
+    --border-hairline: #2b3b4b;
+    --text-primary: #eef2f6;
+    --text-secondary: #a1b0be;
+    --accent-primary: #39a7c7;
+    --accent-primary-hover: #53b9d6;
+    --accent-primary-soft: #13313d;
+    --status-success: #46c380;
+    --status-success-soft: #123123;
+    --status-amber: #f3a94b;
+    --status-amber-soft: #352512;
+    --status-danger: #f47166;
+    --status-danger-soft: #3a1818;
+  }
+}
+
+html,
+body {
+  font-family: "Segoe UI", Roboto, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  background-color: var(--bg-desktop);
+  color: var(--text-primary);
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+@media (max-width: 440px) {
+  html,
+  body {
+    background-color: var(--bg-app);
+  }
+}
+
+@keyframes screen-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.screen-transition {
+  animation: screen-enter 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-transition {
+    animation: none;
+  }
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
