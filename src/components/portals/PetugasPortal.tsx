@@ -129,18 +129,153 @@ export function PetugasPortal({
     );
   }, [selectedTask, proofPhoto]);
 
+  const diagnoseReportCompletion = (
+    task: ReportRecord,
+    updates: Record<string, unknown>,
+    currentUid: string | undefined
+  ) => {
+    const { id: _omitId, ...existingData } = task as ReportRecord & Record<string, unknown>;
+    const merged: Record<string, unknown> = { ...existingData, ...updates };
+    const requiredKeys = [
+      'ticketNumber', 'reporterUid', 'reporterName', 'category', 'description',
+      'status', 'recommendedAgency', 'assignedAgency', 'assignedAgencyName',
+      'mayorUid', 'mayorNote', 'latitude', 'longitude', 'address', 'kelurahan', 'kecamatan',
+      'citizenPhotoDataUrl', 'citizenPhotoCapturedAt', 'citizenPhotoSizeKb',
+      'officerUid', 'officerName', 'officerPhotoDataUrl',
+      'officerVerificationDistanceMeters', 'officerVerificationLocationMatched',
+      'officerVerificationCapturedAt', 'officerVerificationMetadataIntact',
+      'hasReview', 'reviewRating', 'slaHours', 'createdAt', 'slaDeadlineAt', 'updatedAt',
+    ];
+    const allowedKeys = new Set([
+      ...requiredKeys,
+      'forwardedAt', 'startedAt', 'completedAt',
+    ]);
+    const failures: string[] = [];
+
+    if (!currentUid) failures.push('auth.currentUser null');
+    for (const k of requiredKeys) {
+      if (!(k in merged)) failures.push(`missing:${k}`);
+    }
+    for (const k of Object.keys(merged)) {
+      if (!allowedKeys.has(k)) failures.push(`extraKey:${k}`);
+    }
+    if (!['diteruskan', 'dikerjakan'].includes(String(existingData.status))) {
+      failures.push(`existing.status=${String(existingData.status)}`);
+    }
+    if (!['dishub', 'dlh', 'sda', 'binamarga', 'satpolpp'].includes(String(existingData.assignedAgency))) {
+      failures.push(`existing.assignedAgency=${String(existingData.assignedAgency)}`);
+    }
+    if (typeof merged.ticketNumber !== 'string' || !/^JKT-[A-Z0-9-]+$/.test(merged.ticketNumber)) {
+      failures.push('ticketNumber');
+    }
+    if (typeof merged.reporterName !== 'string' || merged.reporterName.length < 1 || merged.reporterName.length > 80) {
+      failures.push(`reporterName(${String(merged.reporterName ?? '').length})`);
+    }
+    if (typeof merged.description !== 'string' || merged.description.length > 1000) {
+      failures.push(`description(${String(merged.description ?? '').length})`);
+    }
+    if (typeof merged.mayorNote !== 'string' || merged.mayorNote.length > 500) {
+      failures.push(`mayorNote(${String(merged.mayorNote ?? '').length})`);
+    }
+    if (typeof merged.address !== 'string' || merged.address.length < 1 || merged.address.length > 300) {
+      failures.push(`address(${String(merged.address ?? '').length})`);
+    }
+    if (typeof merged.kelurahan !== 'string' || merged.kelurahan.length < 1 || merged.kelurahan.length > 100) {
+      failures.push(`kelurahan(${String(merged.kelurahan ?? '').length})`);
+    }
+    if (typeof merged.kecamatan !== 'string' || merged.kecamatan.length < 1 || merged.kecamatan.length > 100) {
+      failures.push(`kecamatan(${String(merged.kecamatan ?? '').length})`);
+    }
+    if (
+      typeof merged.citizenPhotoDataUrl !== 'string' ||
+      merged.citizenPhotoDataUrl.length < 20 ||
+      merged.citizenPhotoDataUrl.length > 700000
+    ) {
+      failures.push(`citizenPhotoDataUrl(${String(merged.citizenPhotoDataUrl ?? '').length})`);
+    }
+    if (
+      typeof merged.citizenPhotoSizeKb !== 'number' ||
+      merged.citizenPhotoSizeKb < 1 ||
+      merged.citizenPhotoSizeKb > 700
+    ) {
+      failures.push(`citizenPhotoSizeKb(${String(merged.citizenPhotoSizeKb)})`);
+    }
+    if (typeof merged.slaHours !== 'number' || merged.slaHours < 24 || merged.slaHours > 168) {
+      failures.push(`slaHours(${String(merged.slaHours)})`);
+    }
+    if (merged.officerUid !== currentUid) {
+      failures.push('officerUidMismatch');
+    }
+    if (typeof merged.officerName !== 'string' || merged.officerName.length < 1 || merged.officerName.length > 80) {
+      failures.push(`officerName(${String(merged.officerName ?? '').length})`);
+    }
+    if (
+      typeof merged.officerPhotoDataUrl !== 'string' ||
+      merged.officerPhotoDataUrl.length < 20 ||
+      merged.officerPhotoDataUrl.length > 700000
+    ) {
+      failures.push(`officerPhotoDataUrl(${String(merged.officerPhotoDataUrl ?? '').length})`);
+    }
+    if (
+      typeof merged.officerVerificationDistanceMeters !== 'number' ||
+      merged.officerVerificationDistanceMeters < 0 ||
+      merged.officerVerificationDistanceMeters > 25000000
+    ) {
+      failures.push(`distance(${String(merged.officerVerificationDistanceMeters)})`);
+    }
+    if (
+      typeof merged.officerVerificationCapturedAt !== 'string' ||
+      merged.officerVerificationCapturedAt.length < 1 ||
+      merged.officerVerificationCapturedAt.length > 60
+    ) {
+      failures.push(`capturedAt(${String(merged.officerVerificationCapturedAt ?? '').length})`);
+    }
+    if (!existingData.createdAt || !existingData.slaDeadlineAt || !existingData.updatedAt) {
+      failures.push('missingTimestamp');
+    }
+    if ('forwardedAt' in existingData && !existingData.forwardedAt) {
+      failures.push('invalidForwardedAt');
+    }
+    if ('startedAt' in existingData && !existingData.startedAt) {
+      failures.push('invalidStartedAt');
+    }
+    if ('completedAt' in existingData && !existingData.completedAt) {
+      failures.push('invalidCompletedAt');
+    }
+
+    return {
+      failures,
+      summary: {
+        status: existingData.status,
+        assignedAgency: existingData.assignedAgency,
+        existingKeys: Object.keys(existingData).length,
+        photoChars: typeof merged.officerPhotoDataUrl === 'string' ? merged.officerPhotoDataUrl.length : -1,
+        citizenPhotoChars: typeof existingData.citizenPhotoDataUrl === 'string' ? existingData.citizenPhotoDataUrl.length : -1,
+        dist: merged.officerVerificationDistanceMeters,
+        uidMatch: merged.officerUid === currentUid,
+        emailVerified: auth.currentUser?.emailVerified ?? null,
+      },
+    };
+  };
+
   const handleStartWork = async (task: ReportRecord) => {
     setActionError(null);
+    const currentUid = auth.currentUser?.uid;
+    if (!currentUid) {
+      setActionError('Sesi login Google belum siap. Silakan muat ulang halaman atau masuk kembali.');
+      return;
+    }
     setBusyAction(true);
     const path = `reports/${task.id}`;
     try {
-      const officerName = (profile.displayName || `Petugas ${agencyInfo?.shortName ?? 'Lapangan'}`)
-        .trim()
-        .slice(0, 80);
+      const officerName =
+        (profile.displayName || `Petugas ${agencyInfo?.shortName ?? 'Lapangan'}`)
+          .trim()
+          .slice(0, 80) || 'Petugas Lapangan';
       await updateDoc(doc(db, 'reports', task.id), {
         status: 'dikerjakan',
-        officerUid: auth.currentUser?.uid || profile.uid,
-        officerName: officerName || 'Petugas Lapangan',
+        officerUid: currentUid,
+        officerName,
         startedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -157,6 +292,12 @@ export function PetugasPortal({
   const handleCompleteWithProof = async () => {
     if (!selectedTask || !proofPhoto || busyAction) return;
     setActionError(null);
+
+    const currentUid = auth.currentUser?.uid;
+    if (!currentUid) {
+      setActionError('Sesi login Google belum siap. Silakan muat ulang halaman atau masuk kembali.');
+      return;
+    }
 
     if (!proofPhoto.dataUrl || proofPhoto.dataUrl.length < 20) {
       setActionError('Foto bukti belum valid. Silakan ambil ulang foto bukti penyelesaian.');
@@ -185,25 +326,47 @@ export function PetugasPortal({
         .slice(0, 80) || 'Petugas Lapangan';
     const capturedAt = (proofPhoto.capturedAt || formatIndonesianDateTime()).slice(0, 60);
 
+    const payload = {
+      status: 'selesai' as const,
+      officerUid: currentUid,
+      officerName,
+      officerPhotoDataUrl: proofPhoto.dataUrl,
+      officerVerificationDistanceMeters: dist,
+      officerVerificationLocationMatched: locationMatched,
+      officerVerificationCapturedAt: capturedAt,
+      officerVerificationMetadataIntact: true,
+      completedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    const diag = diagnoseReportCompletion(
+      selectedTask,
+      {
+        ...payload,
+        completedAt: new Date(),
+        updatedAt: new Date(),
+      },
+      currentUid
+    );
+
+    if (diag.failures.length > 0) {
+      console.error('Report verification rule preflight mismatch:', JSON.stringify(diag));
+      setActionError(
+        `Validasi data gagal (${diag.failures.join(', ')}). Coba muat ulang halaman atau buat laporan baru.`
+      );
+      setBusyAction(false);
+      return;
+    }
+
     try {
-      await updateDoc(doc(db, 'reports', selectedTask.id), {
-        status: 'selesai',
-        officerUid: auth.currentUser?.uid || profile.uid,
-        officerName,
-        officerPhotoDataUrl: proofPhoto.dataUrl,
-        officerVerificationDistanceMeters: dist,
-        officerVerificationLocationMatched: locationMatched,
-        officerVerificationCapturedAt: capturedAt,
-        officerVerificationMetadataIntact: true,
-        completedAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(doc(db, 'reports', selectedTask.id), payload);
       setProofPhoto(null);
       setStatusNotice(
         `Laporan ${selectedTask.ticketNumber} selesai dan terverifikasi. Pelapor sudah dapat memberi ulasan.`
       );
       window.setTimeout(() => setStatusNotice(null), 5000);
     } catch (err) {
+      console.error('Report verification rejected by Firestore:', JSON.stringify(diag.summary));
       setActionError(getFriendlyFirestoreErrorMessage(err));
       handleFirestoreError(err, OperationType.UPDATE, path);
     } finally {

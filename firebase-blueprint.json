@@ -184,7 +184,7 @@
         "citizenPhotoDataUrl": {
           "type": "string",
           "minLength": 20,
-          "maxLength": 350000
+          "maxLength": 700000
         },
         "citizenPhotoCapturedAt": {
           "type": "string",
@@ -204,7 +204,7 @@
         },
         "officerPhotoDataUrl": {
           "type": "string",
-          "maxLength": 350000
+          "maxLength": 700000
         },
         "officerVerificationDistanceMeters": {
           "type": "number"
@@ -318,7 +318,7 @@
         },
         "afterPhotoDataUrl": {
           "type": "string",
-          "maxLength": 350000
+          "maxLength": 700000
         },
         "createdAt": {
           "type": "string",

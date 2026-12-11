@@ -232,7 +232,7 @@ export function WalikotaPortal({
     const slaHours = slaHoursByReport[report.id] ?? report.slaHours ?? 72;
     const createdMs = report.createdAt?.toMillis?.() ?? Date.now();
     const deadlineMs = createdMs + slaHours * 3600 * 1000;
-    const note = (noteByReport[report.id] ?? '').trim();
+    const note = (noteByReport[report.id] ?? '').trim().slice(0, 500);
 
     setActionError(null);
     setForwardingId(report.id);
@@ -652,6 +652,7 @@ export function WalikotaPortal({
                             <input
                               id={`note-${report.id}`}
                               type="text"
+                              maxLength={500}
                               value={noteByReport[report.id] ?? report.mayorNote}
                               onChange={(e) =>
                                 setNoteByReport((prev) => ({

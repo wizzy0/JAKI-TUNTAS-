@@ -207,9 +207,9 @@ export function PelaporPortal({
       const docRef = await addDoc(collection(db, 'reports'), {
         ticketNumber,
         reporterUid: profile.uid,
-        reporterName: profile.displayName || 'Warga Jakarta Pusat',
+        reporterName: (profile.displayName || 'Warga Jakarta Pusat').trim().slice(0, 80) || 'Warga Jakarta Pusat',
         category,
-        description: description.trim(),
+        description: description.trim().slice(0, 1000),
         status: 'masuk',
         recommendedAgency,
         assignedAgency: 'none',
@@ -218,12 +218,12 @@ export function PelaporPortal({
         mayorNote: '',
         latitude: Number(coords.lat.toFixed(6)),
         longitude: Number(coords.lng.toFixed(6)),
-        address: address.slice(0, 290),
-        kelurahan: kelurahan.slice(0, 95),
-        kecamatan: kecamatan.slice(0, 95),
+        address: (address || 'Jakarta Pusat').trim().slice(0, 290) || 'Jakarta Pusat',
+        kelurahan: (kelurahan || 'Menteng').trim().slice(0, 95) || 'Menteng',
+        kecamatan: (kecamatan || 'Menteng').trim().slice(0, 95) || 'Menteng',
         citizenPhotoDataUrl: photoPayload.dataUrl,
-        citizenPhotoCapturedAt: photoPayload.capturedAt || formatIndonesianDateTime(),
-        citizenPhotoSizeKb: photoPayload.sizeKb,
+        citizenPhotoCapturedAt: (photoPayload.capturedAt || formatIndonesianDateTime()).slice(0, 60),
+        citizenPhotoSizeKb: Math.max(1, Math.min(700, Math.round(photoPayload.sizeKb || 1))),
         officerUid: '',
         officerName: '',
         officerPhotoDataUrl: '',
@@ -603,6 +603,7 @@ export function PelaporPortal({
                 <textarea
                   id="pelapor-desc"
                   rows={3}
+                  maxLength={1000}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Jelaskan patokan lokasi atau tingkat urgensi masalah..."
