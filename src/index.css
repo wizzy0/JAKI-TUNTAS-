@@ -2,12 +2,12 @@
 
 :root {
   --bg-app: #f3f5f7;
-  --bg-desktop: #e5e9ee;
+  --bg-desktop: #e8edf2;
   --bg-card: #ffffff;
   --bg-subtle: #eef2f5;
-  --border-hairline: #d8e0e8;
+  --border-hairline: #d6dfe8;
   --text-primary: #14202b;
-  --text-secondary: #5b6b7a;
+  --text-secondary: #556676;
   --accent-primary: #0b6e8a;
   --accent-primary-hover: #095970;
   --accent-primary-soft: #e6f3f7;
@@ -24,11 +24,11 @@
   :root {
     --bg-app: #0f171f;
     --bg-desktop: #090e14;
-    --bg-card: #17222d;
-    --bg-subtle: #1e2c3a;
-    --border-hairline: #2b3b4b;
-    --text-primary: #eef2f6;
-    --text-secondary: #a1b0be;
+    --bg-card: #16212c;
+    --bg-subtle: #1d2b38;
+    --border-hairline: #2a3a4a;
+    --text-primary: #edf2f7;
+    --text-secondary: #9fb0c0;
     --accent-primary: #39a7c7;
     --accent-primary-hover: #53b9d6;
     --accent-primary-soft: #13313d;
@@ -43,10 +43,10 @@
 
 html,
 body {
-  font-family: "Segoe UI", Roboto, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Plus Jakarta Sans", "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
   font-size: 16px;
   line-height: 1.5;
-  background-color: var(--bg-desktop);
+  background-color: var(--bg-app);
   color: var(--text-primary);
   margin: 0;
   padding: 0;
@@ -54,11 +54,9 @@ body {
   overflow-x: hidden;
 }
 
-@media (max-width: 440px) {
-  html,
-  body {
-    background-color: var(--bg-app);
-  }
+.font-mono-num {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 @keyframes screen-enter {
@@ -85,6 +83,7 @@ body {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
+select:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: 2px;

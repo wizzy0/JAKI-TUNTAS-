@@ -1,250 +1,274 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppHeader } from './components/AppHeader';
-import { BottomNav } from './components/BottomNav';
-import { Screen1Home } from './components/screens/Screen1Home';
-import { Screen2CategoryLocation } from './components/screens/Screen2CategoryLocation';
-import { Screen3PhotoNotes } from './components/screens/Screen3PhotoNotes';
-import { Screen4Tracker } from './components/screens/Screen4Tracker';
-import { Screen5OfficerTasks } from './components/screens/Screen5OfficerTasks';
-import { Screen6OfficerProof } from './components/screens/Screen6OfficerProof';
-import { Screen7MayorDashboard } from './components/screens/Screen7MayorDashboard';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  INITIAL_NEARBY_REPORTS,
-  NearbyReport,
-  OfficerTask,
-  ReportCategory,
-  ScreenNumber,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  User,
+} from 'firebase/auth';
+import {
+  doc,
+  getDoc,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  emailToAssignmentId,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+} from './firebase';
+import {
+  ActiveAgencyCode,
+  AgencyCode,
+  BOOTSTRAP_ADMIN_EMAIL,
+  UserProfile,
+  UserRole,
 } from './types';
+import { GoogleMapsProvider } from './components/maps/GoogleMapsProvider';
+import { PortalAuthGate } from './components/PortalAuthGate';
+import { PelaporPortal } from './components/portals/PelaporPortal';
+import { WalikotaPortal } from './components/portals/WalikotaPortal';
+import { PetugasPortal } from './components/portals/PetugasPortal';
 
 export default function App() {
-  const [currentScreen, setCurrentScreen] = useState<ScreenNumber>(1);
-  const [selectedCategory, setSelectedCategory] = useState<ReportCategory | null>(null);
-  const [reportDescription, setReportDescription] = useState('');
-  const [citizenPhotoAttached, setCitizenPhotoAttached] = useState(false);
-  const [consentChecked, setConsentChecked] = useState(false);
-  const [trackerLocation, setTrackerLocation] = useState(
-    'Jl. M.H. Thamrin, Kelurahan Menteng'
-  );
-  const [viewingNearbyCompleted, setViewingNearbyCompleted] = useState(false);
-  const [selectedTaskId, setSelectedTaskId] = useState<string>('task-1');
-  const [officerPhotoByTask, setOfficerPhotoByTask] = useState<Record<string, boolean>>({});
-  const [completedTaskIds, setCompletedTaskIds] = useState<string[]>([]);
+  const [selectedPortal, setSelectedPortal] = useState<UserRole>('pelapor');
+  const [enteredPortal, setEnteredPortal] = useState<UserRole | null>(null);
+  const [demoAgencyOverride, setDemoAgencyOverride] =
+    useState<ActiveAgencyCode>('dishub');
 
-  const mainRef = useRef<HTMLElement>(null);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  // Listen for Google Maps Platform Demo Key quota errors
+  useEffect(() => {
+    const handler = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handler);
+    return () => window.removeEventListener('gmp-quota-exceeded', handler);
+  }, []);
+
+  const syncUserProfile = useCallback(async (user: User): Promise<UserProfile | null> => {
+    const userRef = doc(db, 'users', user.uid);
+    const email = (user.email || '').toLowerCase();
+    const isBootstrapOwner = email === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+
+    let assignedRole: UserRole = isBootstrapOwner ? 'walikota' : 'pelapor';
+    let assignedAgency: AgencyCode = 'none';
+
+    if (!isBootstrapOwner && email) {
+      const assignmentId = emailToAssignmentId(email);
+      try {
+        const assignSnap = await getDoc(doc(db, 'roleAssignments', assignmentId));
+        if (assignSnap.exists()) {
+          const data = assignSnap.data() as {
+            role?: 'walikota' | 'petugas';
+            assignedAgency?: AgencyCode;
+          };
+          if (data.role === 'walikota' || data.role === 'petugas') {
+            assignedRole = data.role;
+            assignedAgency =
+              data.role === 'petugas' ? data.assignedAgency || 'dishub' : 'none';
+          }
+        }
+      } catch {
+        // No assignment found or not readable; stays pelapor
+      }
+    }
+
+    try {
+      const existingSnap = await getDoc(userRef);
+      const displayName = (user.displayName || email.split('@')[0] || 'Pengguna').slice(0, 80);
+      const photoUrl = (user.photoURL || '').slice(0, 500);
+
+      if (!existingSnap.exists()) {
+        const initialProfile: UserProfile = {
+          uid: user.uid,
+          displayName,
+          photoUrl,
+          role: assignedRole,
+          assignedAgency,
+        };
+        await setDoc(userRef, {
+          ...initialProfile,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        if (email) {
+          await setDoc(doc(db, 'users', user.uid, 'private', 'info'), {
+            email,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        return initialProfile;
+      } else {
+        const current = existingSnap.data() as UserProfile;
+        // Apply new roleAssignment if user was promoted since last sign-in
+        if (
+          !isBootstrapOwner &&
+          assignedRole !== 'pelapor' &&
+          (current.role !== assignedRole || current.assignedAgency !== assignedAgency)
+        ) {
+          await updateDoc(userRef, {
+            role: assignedRole,
+            assignedAgency,
+            displayName,
+            photoUrl,
+            updatedAt: serverTimestamp(),
+          });
+          return {
+            ...current,
+            role: assignedRole,
+            assignedAgency,
+            displayName,
+            photoUrl,
+          };
+        }
+        return current;
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+    }
+  }, []);
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-    mainRef.current?.scrollTo({ top: 0 });
-  }, [currentScreen]);
-
-  const isMainTicketCompleted = completedTaskIds.length > 0;
-  const activeCategory: ReportCategory = selectedCategory ?? 'Banjir atau genangan';
-
-  const nearbyReports: NearbyReport[] = useMemo(() => {
-    return INITIAL_NEARBY_REPORTS.map((item) => {
-      if (item.id === 'cikini') {
-        return {
-          ...item,
-          status: isMainTicketCompleted ? 'selesai' : 'dikerjakan',
-        };
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      if (user) {
+        setAuthLoading(true);
+        try {
+          const synced = await syncUserProfile(user);
+          setProfile(synced);
+        } catch (err) {
+          setAuthError(
+            err instanceof Error ? err.message : 'Gagal memuat profil pengguna.'
+          );
+        } finally {
+          setAuthLoading(false);
+          setAuthReady(true);
+        }
+      } else {
+        setProfile(null);
+        setEnteredPortal(null);
+        setAuthReady(true);
       }
-      return item;
     });
-  }, [isMainTicketCompleted]);
+    return unsubscribe;
+  }, [syncUserProfile]);
 
-  const officerTasks: OfficerTask[] = useMemo(() => {
-    const firstTaskTitle =
-      activeCategory === 'Banjir atau genangan' ? 'Genangan' : activeCategory;
-
-    return [
-      {
-        id: 'task-1',
-        ticketNumber: 'JKT-PST-0482',
-        title: firstTaskTitle,
-        category: activeCategory,
-        location: trackerLocation,
-        slaLabel: 'Sisa 2 hari',
-        severity: 'amber',
-        isMainCitizenTicket: true,
-      },
-      {
-        id: 'task-2',
-        ticketNumber: 'JKT-PST-0479',
-        title: 'Sampah menumpuk',
-        category: 'Sampah menumpuk',
-        location: 'Jl. Surabaya, Kelurahan Menteng',
-        slaLabel: 'Sisa 5 jam',
-        severity: 'amber',
-      },
-      {
-        id: 'task-3',
-        ticketNumber: 'JKT-PST-0465',
-        title: 'Lampu jalan mati',
-        category: 'Lampu jalan mati',
-        location: 'Jl. Teuku Umar, Kelurahan Menteng',
-        slaLabel: 'Terlambat 1 hari',
-        severity: 'danger',
-      },
-    ];
-  }, [activeCategory, trackerLocation]);
-
-  const selectedTask =
-    officerTasks.find((t) => t.id === selectedTaskId) ?? officerTasks[0];
-
-  const handleResetDemo = () => {
-    setCurrentScreen(1);
-    setSelectedCategory(null);
-    setReportDescription('');
-    setCitizenPhotoAttached(false);
-    setConsentChecked(false);
-    setTrackerLocation('Jl. M.H. Thamrin, Kelurahan Menteng');
-    setViewingNearbyCompleted(false);
-    setSelectedTaskId('task-1');
-    setOfficerPhotoByTask({});
-    setCompletedTaskIds([]);
-  };
-
-  const handleSelectNearbyReport = (report: NearbyReport) => {
-    if (report.id === 'kebon-sirih') {
-      setViewingNearbyCompleted(true);
-    } else {
-      setViewingNearbyCompleted(false);
-      setSelectedCategory(report.category);
-      setTrackerLocation(report.location);
+  const handleSignInGoogle = async () => {
+    setAuthError(null);
+    setAuthLoading(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : 'Login Google dibatalkan atau gagal.'
+      );
+    } finally {
+      setAuthLoading(false);
     }
-    setCurrentScreen(4);
   };
 
-  const handleStartReport = () => {
-    setViewingNearbyCompleted(false);
-    setTrackerLocation('Jl. M.H. Thamrin, Kelurahan Menteng');
-    setCurrentScreen(2);
+  const handleRefreshRole = async () => {
+    if (!firebaseUser) return;
+    setAuthLoading(true);
+    try {
+      const synced = await syncUserProfile(firebaseUser);
+      setProfile(synced);
+    } finally {
+      setAuthLoading(false);
+    }
   };
 
-  const handleSubmitReport = () => {
-    setViewingNearbyCompleted(false);
-    setTrackerLocation('Jl. M.H. Thamrin, Kelurahan Menteng');
-    setCurrentScreen(4);
+  const handleSignOut = async () => {
+    await signOut(auth);
+    setEnteredPortal(null);
+    setProfile(null);
   };
 
-  const handleSelectTask = (taskId: string) => {
-    setSelectedTaskId(taskId);
-    setCurrentScreen(6);
-  };
+  const renderContent = () => {
+    if (!enteredPortal || !profile || !firebaseUser) {
+      return (
+        <PortalAuthGate
+          selectedPortal={selectedPortal}
+          onSelectPortal={setSelectedPortal}
+          firebaseUserEmail={firebaseUser?.email ?? null}
+          firebaseUserName={firebaseUser?.displayName ?? null}
+          profile={profile}
+          authLoading={authLoading || !authReady}
+          authError={authError}
+          demoAgencyOverride={demoAgencyOverride}
+          onChangeDemoAgency={setDemoAgencyOverride}
+          onSignInGoogle={handleSignInGoogle}
+          onEnterPortal={(portal) => setEnteredPortal(portal)}
+          onRefreshRole={handleRefreshRole}
+          onSignOut={handleSignOut}
+        />
+      );
+    }
 
-  const handleToggleProofPhoto = () => {
-    setOfficerPhotoByTask((prev) => ({
-      ...prev,
-      [selectedTask.id]: !prev[selectedTask.id],
-    }));
-  };
+    if (enteredPortal === 'pelapor') {
+      return (
+        <PelaporPortal
+          profile={profile}
+          authReady={authReady}
+          onSwitchPortal={() => setEnteredPortal(null)}
+          onSignOut={handleSignOut}
+        />
+      );
+    }
 
-  const handleVerifyAndComplete = () => {
-    setCompletedTaskIds((prev) =>
-      prev.includes(selectedTask.id) ? prev : [...prev, selectedTask.id]
+    if (enteredPortal === 'walikota') {
+      return (
+        <WalikotaPortal
+          profile={profile}
+          authReady={authReady}
+          onSwitchPortal={() => setEnteredPortal(null)}
+          onSignOut={handleSignOut}
+        />
+      );
+    }
+
+    return (
+      <PetugasPortal
+        profile={profile}
+        userEmail={firebaseUser.email}
+        authReady={authReady}
+        demoAgencyOverride={demoAgencyOverride}
+        onChangeDemoAgency={setDemoAgencyOverride}
+        onSwitchPortal={() => setEnteredPortal(null)}
+        onSignOut={handleSignOut}
+      />
     );
   };
 
-  const handleBottomNavNavigate = (screen: ScreenNumber) => {
-    if (screen === 4) {
-      setViewingNearbyCompleted(false);
-    }
-    setCurrentScreen(screen);
-  };
-
   return (
-    <div className="min-h-dvh w-full bg-[var(--bg-desktop)] flex justify-center">
-      <div className="flex min-h-dvh w-full max-w-[440px] flex-col bg-[var(--bg-app)] text-[var(--text-primary)] sm:my-0 sm:border-x sm:border-[var(--border-hairline)] sm:shadow-sm">
-        <AppHeader currentScreen={currentScreen} onResetDemo={handleResetDemo} />
-
-        <main
-          ref={mainRef}
-          className="flex-1 px-4 py-5"
-          aria-label="Konten utama aplikasi"
-        >
-          <div key={currentScreen} className="screen-transition">
-            {currentScreen === 1 && (
-              <Screen1Home
-                nearbyReports={nearbyReports}
-                onStartReport={handleStartReport}
-                onSelectNearbyReport={handleSelectNearbyReport}
-              />
-            )}
-
-            {currentScreen === 2 && (
-              <Screen2CategoryLocation
-                selectedCategory={selectedCategory}
-                onSelectCategory={setSelectedCategory}
-                onBack={() => setCurrentScreen(1)}
-                onNext={() => setCurrentScreen(3)}
-              />
-            )}
-
-            {currentScreen === 3 && (
-              <Screen3PhotoNotes
-                selectedCategory={selectedCategory}
-                photoAttached={citizenPhotoAttached}
-                description={reportDescription}
-                consentChecked={consentChecked}
-                onTogglePhoto={() => setCitizenPhotoAttached((prev) => !prev)}
-                onChangeDescription={setReportDescription}
-                onToggleConsent={() => setConsentChecked((prev) => !prev)}
-                onBack={() => setCurrentScreen(2)}
-                onSubmit={handleSubmitReport}
-              />
-            )}
-
-            {currentScreen === 4 && (
-              <Screen4Tracker
-                ticketNumber={
-                  viewingNearbyCompleted ? 'JKT-PST-0474' : 'JKT-PST-0482'
-                }
-                category={viewingNearbyCompleted ? 'Parkir liar' : activeCategory}
-                location={
-                  viewingNearbyCompleted
-                    ? 'Jl. Kebon Sirih, Kelurahan Menteng'
-                    : trackerLocation
-                }
-                description={reportDescription}
-                photoAttached={citizenPhotoAttached}
-                isCompleted={
-                  viewingNearbyCompleted ? true : isMainTicketCompleted
-                }
-                isViewingCompletedNearby={viewingNearbyCompleted}
-                onBackToMainTicket={() => setViewingNearbyCompleted(false)}
-                onGoToOfficerView={() => setCurrentScreen(5)}
-              />
-            )}
-
-            {currentScreen === 5 && (
-              <Screen5OfficerTasks
-                tasks={officerTasks}
-                completedTaskIds={completedTaskIds}
-                onSelectTask={handleSelectTask}
-              />
-            )}
-
-            {currentScreen === 6 && (
-              <Screen6OfficerProof
-                task={selectedTask}
-                proofPhotoAttached={Boolean(officerPhotoByTask[selectedTask.id])}
-                isVerified={completedTaskIds.includes(selectedTask.id)}
-                onToggleProofPhoto={handleToggleProofPhoto}
-                onVerifyAndComplete={handleVerifyAndComplete}
-                onBack={() => setCurrentScreen(5)}
-                onGoToMayorDashboard={() => setCurrentScreen(7)}
-              />
-            )}
-
-            {currentScreen === 7 && <Screen7MayorDashboard />}
-          </div>
-        </main>
-
-        <BottomNav
-          currentScreen={currentScreen}
-          onNavigate={handleBottomNavNavigate}
-        />
-      </div>
-    </div>
+    <GoogleMapsProvider>
+      {mapsQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+      {renderContent()}
+    </GoogleMapsProvider>
   );
 }

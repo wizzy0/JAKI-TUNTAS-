@@ -1,0 +1,441 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function emailKey(email) {
+      return email.lower().replace('[^a-z0-9_\\-]', '_');
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser()
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && request.auth.token.email.size() <= 200
+        && request.auth.token.email.lower() == 'anommahesa02@gmail.com';
+    }
+
+    function hasRoleDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRoleData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isWalikota() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser()
+        && hasRoleDoc()
+        && userRoleData().role == 'walikota'
+      );
+    }
+
+    function isOfficerForAgency(agency) {
+      return isBootstrapAdmin() || (
+        isVerifiedUser()
+        && agency in ['dishub', 'dlh', 'sda', 'binamarga', 'satpolpp']
+        && hasRoleDoc()
+        && userRoleData().role == 'petugas'
+        && userRoleData().assignedAgency == agency
+      );
+    }
+
+    function hasValidAssignedRoleClaim(roleVal, agencyVal) {
+      return ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && request.auth.token.email.size() <= 200
+        && exists(/databases/$(database)/documents/roleAssignments/$(emailKey(request.auth.token.email)))
+        && get(/databases/$(database)/documents/roleAssignments/$(emailKey(request.auth.token.email))).data.role == roleVal
+        && get(/databases/$(database)/documents/roleAssignments/$(emailKey(request.auth.token.email))).data.assignedAgency == agencyVal;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, targetUid) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'photoUrl', 'role', 'assignedAgency', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'photoUrl', 'role', 'assignedAgency', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == targetUid && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.photoUrl is string && data.photoUrl.size() <= 500
+        && data.role is string && data.role in ['pelapor', 'walikota', 'petugas']
+        && data.assignedAgency is string && data.assignedAgency in ['none', 'dishub', 'dlh', 'sda', 'binamarga', 'satpolpp']
+        && (data.role != 'petugas' || data.assignedAgency != 'none')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['email', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'updatedAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoleAssignment(data) {
+      return data.keys().hasAll([
+          'email', 'displayName', 'role', 'assignedAgency', 'assignedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'email', 'displayName', 'role', 'assignedAgency', 'assignedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.role is string && data.role in ['walikota', 'petugas']
+        && data.assignedAgency is string && data.assignedAgency in ['none', 'dishub', 'dlh', 'sda', 'binamarga', 'satpolpp']
+        && (data.role != 'petugas' || data.assignedAgency != 'none')
+        && data.assignedByUid is string && data.assignedByUid.size() >= 1 && data.assignedByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'ticketNumber', 'reporterUid', 'reporterName', 'category', 'description',
+          'status', 'recommendedAgency', 'assignedAgency', 'assignedAgencyName',
+          'mayorUid', 'mayorNote', 'latitude', 'longitude', 'address', 'kelurahan', 'kecamatan',
+          'citizenPhotoDataUrl', 'citizenPhotoCapturedAt', 'citizenPhotoSizeKb',
+          'officerUid', 'officerName', 'officerPhotoDataUrl',
+          'officerVerificationDistanceMeters', 'officerVerificationLocationMatched',
+          'officerVerificationCapturedAt', 'officerVerificationMetadataIntact',
+          'hasReview', 'reviewRating', 'slaHours', 'createdAt', 'slaDeadlineAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ticketNumber', 'reporterUid', 'reporterName', 'category', 'description',
+          'status', 'recommendedAgency', 'assignedAgency', 'assignedAgencyName',
+          'mayorUid', 'mayorNote', 'latitude', 'longitude', 'address', 'kelurahan', 'kecamatan',
+          'citizenPhotoDataUrl', 'citizenPhotoCapturedAt', 'citizenPhotoSizeKb',
+          'officerUid', 'officerName', 'officerPhotoDataUrl',
+          'officerVerificationDistanceMeters', 'officerVerificationLocationMatched',
+          'officerVerificationCapturedAt', 'officerVerificationMetadataIntact',
+          'hasReview', 'reviewRating', 'slaHours', 'createdAt', 'slaDeadlineAt',
+          'forwardedAt', 'startedAt', 'completedAt', 'updatedAt'
+        ])
+        && data.ticketNumber is string && data.ticketNumber.size() >= 6 && data.ticketNumber.size() <= 24 && data.ticketNumber.matches('^JKT-[A-Z0-9-]+$')
+        && data.reporterUid is string && data.reporterUid.size() >= 1 && data.reporterUid.size() <= 128 && data.reporterUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80
+        && data.category is string && data.category in [
+          'Lampu lalu lintas atau lampu jalan mati',
+          'Sampah menumpuk',
+          'Banjir atau genangan',
+          'Jalan atau trotoar rusak',
+          'Parkir liar'
+        ]
+        && data.description is string && data.description.size() <= 1000
+        && data.status is string && data.status in ['masuk', 'diteruskan', 'dikerjakan', 'selesai']
+        && data.recommendedAgency is string && data.recommendedAgency in ['dishub', 'dlh', 'sda', 'binamarga', 'satpolpp']
+        && data.assignedAgency is string && data.assignedAgency in ['none', 'dishub', 'dlh', 'sda', 'binamarga', 'satpolpp']
+        && data.assignedAgencyName is string && data.assignedAgencyName.size() <= 80
+        && data.mayorUid is string && data.mayorUid.size() <= 128
+        && data.mayorNote is string && data.mayorNote.size() <= 500
+        && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
+        && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 300
+        && data.kelurahan is string && data.kelurahan.size() >= 1 && data.kelurahan.size() <= 100
+        && data.kecamatan is string && data.kecamatan.size() >= 1 && data.kecamatan.size() <= 100
+        && data.citizenPhotoDataUrl is string && data.citizenPhotoDataUrl.size() >= 20 && data.citizenPhotoDataUrl.size() <= 350000
+        && data.citizenPhotoCapturedAt is string && data.citizenPhotoCapturedAt.size() >= 1 && data.citizenPhotoCapturedAt.size() <= 60
+        && data.citizenPhotoSizeKb is number && data.citizenPhotoSizeKb >= 1 && data.citizenPhotoSizeKb <= 500
+        && data.officerUid is string && data.officerUid.size() <= 128
+        && data.officerName is string && data.officerName.size() <= 80
+        && data.officerPhotoDataUrl is string && data.officerPhotoDataUrl.size() <= 350000
+        && data.officerVerificationDistanceMeters is number && data.officerVerificationDistanceMeters >= -1 && data.officerVerificationDistanceMeters <= 25000000
+        && data.officerVerificationLocationMatched is bool
+        && data.officerVerificationCapturedAt is string && data.officerVerificationCapturedAt.size() <= 60
+        && data.officerVerificationMetadataIntact is bool
+        && data.hasReview is bool
+        && data.reviewRating is number && data.reviewRating >= 0 && data.reviewRating <= 5
+        && data.slaHours is number && data.slaHours >= 24 && data.slaHours <= 168
+        && data.createdAt is timestamp
+        && data.slaDeadlineAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('forwardedAt' in data) || data.forwardedAt is timestamp)
+        && (!('startedAt' in data) || data.startedAt is timestamp)
+        && (!('completedAt' in data) || data.completedAt is timestamp);
+    }
+
+    function isValidReview(data, targetReportId, targetReviewId) {
+      return data.keys().hasAll([
+          'reportId', 'reporterUid', 'reporterName', 'rating', 'comment', 'afterPhotoDataUrl', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'reportId', 'reporterUid', 'reporterName', 'rating', 'comment', 'afterPhotoDataUrl', 'createdAt'
+        ])
+        && data.reportId is string && data.reportId == targetReportId && data.reportId.size() <= 128
+        && data.reporterUid is string && data.reporterUid == targetReviewId && data.reporterUid.size() <= 128
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 1000
+        && data.afterPhotoDataUrl is string && data.afterPhotoDataUrl.size() <= 350000
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isWalikota());
+      allow list: if isWalikota();
+
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isBootstrapAdmin() ||
+          (isOwner(userId) && incoming().role == 'pelapor' && incoming().assignedAgency == 'none') ||
+          (isOwner(userId) && hasValidAssignedRoleClaim(incoming().role, incoming().assignedAgency))
+        );
+
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isWalikota() ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().assignedAgency == existing().assignedAgency
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt'])
+          ) ||
+          (
+            isOwner(userId)
+            && hasValidAssignedRoleClaim(incoming().role, incoming().assignedAgency)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'assignedAgency', 'displayName', 'photoUrl', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'info' && (isOwner(userId) || isWalikota());
+        allow list: if false;
+        allow create, update: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming())
+          && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+    }
+
+    match /roleAssignments/{assignmentId} {
+      allow get: if isValidId(assignmentId)
+        && isVerifiedUser()
+        && (
+          isWalikota() ||
+          (('email' in request.auth.token) && request.auth.token.email is string && emailKey(request.auth.token.email) == assignmentId)
+        );
+      allow list: if isWalikota();
+
+      allow create: if isValidId(assignmentId)
+        && isWalikota()
+        && isValidRoleAssignment(incoming())
+        && incoming().assignedByUid == request.auth.uid
+        && emailKey(incoming().email) == assignmentId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(assignmentId)
+        && isWalikota()
+        && isValidRoleAssignment(incoming())
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().assignedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'assignedAgency', 'assignedByUid', 'updatedAt']);
+
+      allow delete: if isValidId(assignmentId) && isWalikota();
+    }
+
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId)
+        && isVerifiedUser()
+        && (
+          resource.data.reporterUid == request.auth.uid
+          || isWalikota()
+          || isOfficerForAgency(resource.data.assignedAgency)
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          resource.data.reporterUid == request.auth.uid
+          || isWalikota()
+          || isOfficerForAgency(resource.data.assignedAgency)
+        );
+
+      allow create: if isValidId(reportId)
+        && isVerifiedUser()
+        && isValidReport(incoming())
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'masuk'
+        && incoming().assignedAgency == 'none'
+        && incoming().assignedAgencyName == ''
+        && incoming().mayorUid == ''
+        && incoming().mayorNote == ''
+        && incoming().officerUid == ''
+        && incoming().officerName == ''
+        && incoming().officerPhotoDataUrl == ''
+        && incoming().officerVerificationDistanceMeters == -1
+        && incoming().officerVerificationLocationMatched == false
+        && incoming().officerVerificationCapturedAt == ''
+        && incoming().officerVerificationMetadataIntact == false
+        && incoming().hasReview == false
+        && incoming().reviewRating == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !('forwardedAt' in incoming())
+        && !('startedAt' in incoming())
+        && !('completedAt' in incoming());
+
+      allow update: if isValidId(reportId)
+        && isVerifiedUser()
+        && isValidReport(incoming())
+        && incoming().ticketNumber == existing().ticketNumber
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().reporterName == existing().reporterName
+        && incoming().category == existing().category
+        && incoming().description == existing().description
+        && incoming().citizenPhotoDataUrl == existing().citizenPhotoDataUrl
+        && incoming().citizenPhotoCapturedAt == existing().citizenPhotoCapturedAt
+        && incoming().citizenPhotoSizeKb == existing().citizenPhotoSizeKb
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Mayor forwards report to an agency (masuk -> diteruskan, or re-route while diteruskan)
+          (
+            isWalikota()
+            && existing().status in ['masuk', 'diteruskan']
+            && incoming().status == 'diteruskan'
+            && incoming().assignedAgency in ['dishub', 'dlh', 'sda', 'binamarga', 'satpolpp']
+            && incoming().assignedAgencyName.size() >= 2
+            && incoming().mayorUid == request.auth.uid
+            && incoming().forwardedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assignedAgency', 'assignedAgencyName', 'mayorUid', 'mayorNote',
+              'forwardedAt', 'slaHours', 'slaDeadlineAt', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Assigned agency officer starts working (diteruskan -> dikerjakan)
+          (
+            isOfficerForAgency(existing().assignedAgency)
+            && existing().status == 'diteruskan'
+            && incoming().status == 'dikerjakan'
+            && incoming().assignedAgency == existing().assignedAgency
+            && incoming().officerUid == request.auth.uid
+            && incoming().officerName.size() >= 1
+            && incoming().startedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'officerUid', 'officerName', 'startedAt', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Assigned agency officer completes with verified GPS proof photo (diteruskan|dikerjakan -> selesai)
+          (
+            isOfficerForAgency(existing().assignedAgency)
+            && existing().status in ['diteruskan', 'dikerjakan']
+            && incoming().status == 'selesai'
+            && incoming().assignedAgency == existing().assignedAgency
+            && incoming().officerUid == request.auth.uid
+            && incoming().officerName.size() >= 1
+            && incoming().officerPhotoDataUrl.size() >= 20
+            && incoming().officerVerificationDistanceMeters >= 0
+            && incoming().officerVerificationCapturedAt.size() >= 1
+            && incoming().completedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'officerUid', 'officerName', 'officerPhotoDataUrl',
+              'officerVerificationDistanceMeters', 'officerVerificationLocationMatched',
+              'officerVerificationCapturedAt', 'officerVerificationMetadataIntact',
+              'completedAt', 'updatedAt'
+            ])
+          ) ||
+          // Action 4: Citizen submits review atomically with subcollection review creation (terminal status stays selesai)
+          (
+            isOwner(existing().reporterUid)
+            && existing().status == 'selesai'
+            && incoming().status == 'selesai'
+            && existing().hasReview == false
+            && incoming().hasReview == true
+            && incoming().reviewRating >= 1 && incoming().reviewRating <= 5
+            && existsAfter(/databases/$(database)/documents/reports/$(reportId)/reviews/$(request.auth.uid))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hasReview', 'reviewRating', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+
+      match /reviews/{reviewId} {
+        allow get: if isValidId(reportId)
+          && isValidId(reviewId)
+          && isVerifiedUser()
+          && (
+            resource.data.reporterUid == request.auth.uid
+            || isWalikota()
+            || isOfficerForAgency(get(/databases/$(database)/documents/reports/$(reportId)).data.assignedAgency)
+          );
+
+        allow list: if isValidId(reportId)
+          && isVerifiedUser()
+          && (
+            resource.data.reporterUid == request.auth.uid
+            || isWalikota()
+            || isOfficerForAgency(get(/databases/$(database)/documents/reports/$(reportId)).data.assignedAgency)
+          );
+
+        allow create: if isValidId(reportId)
+          && isValidId(reviewId)
+          && isVerifiedUser()
+          && reviewId == request.auth.uid
+          && isValidReview(incoming(), reportId, reviewId)
+          && incoming().reporterUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/reports/$(reportId))
+          && get(/databases/$(database)/documents/reports/$(reportId)).data.status == 'selesai'
+          && get(/databases/$(database)/documents/reports/$(reportId)).data.reporterUid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/reports/$(reportId)).data.hasReview == true;
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

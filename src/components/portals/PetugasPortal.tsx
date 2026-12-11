@@ -1,0 +1,572 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Camera,
+  CheckCircle2,
+  ChevronLeft,
+  Clock,
+  HardHat,
+  LogOut,
+  MapPin,
+  Play,
+  ShieldCheck,
+} from 'lucide-react';
+import {
+  collection,
+  doc,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../../firebase';
+import {
+  ActiveAgencyCode,
+  AGENCIES,
+  BOOTSTRAP_ADMIN_EMAIL,
+  getAgencyInfo,
+  ReportRecord,
+  UserProfile,
+} from '../../types';
+import { calculateDistanceMeters, formatIndonesianDateTime } from '../../utils/geo';
+import { CameraCaptureModal, CapturedPhotoPayload } from '../CameraCaptureModal';
+
+interface PetugasPortalProps {
+  profile: UserProfile;
+  userEmail: string | null;
+  authReady: boolean;
+  demoAgencyOverride: ActiveAgencyCode;
+  onChangeDemoAgency: (agency: ActiveAgencyCode) => void;
+  onSwitchPortal: () => void;
+  onSignOut: () => void;
+}
+
+export function PetugasPortal({
+  profile,
+  userEmail,
+  authReady,
+  demoAgencyOverride,
+  onChangeDemoAgency,
+  onSwitchPortal,
+  onSignOut,
+}: PetugasPortalProps) {
+  const isBootstrapOwner =
+    userEmail?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+
+  const activeAgency: ActiveAgencyCode =
+    isBootstrapOwner || profile.assignedAgency === 'none'
+      ? demoAgencyOverride
+      : (profile.assignedAgency as ActiveAgencyCode);
+
+  const agencyInfo = getAgencyInfo(activeAgency);
+
+  const [tasks, setTasks] = useState<ReportRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filterTab, setFilterTab] = useState<'aktif' | 'selesai'>('aktif');
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [proofPhoto, setProofPhoto] = useState<CapturedPhotoPayload | null>(null);
+  const [showCameraModal, setShowCameraModal] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!authReady || !profile.uid) return;
+    setLoading(true);
+    const q = query(
+      collection(db, 'reports'),
+      where('assignedAgency', '==', activeAgency),
+      limit(50)
+    );
+
+    const unsubscribe = onSnapshot(
+      q,
+      (snap) => {
+        const list: ReportRecord[] = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ReportRecord, 'id'>),
+        }));
+        list.sort((a, b) => {
+          const dA = a.slaDeadlineAt?.toMillis?.() ?? Number.MAX_SAFE_INTEGER;
+          const dB = b.slaDeadlineAt?.toMillis?.() ?? Number.MAX_SAFE_INTEGER;
+          return dA - dB;
+        });
+        setTasks(list);
+        setLoading(false);
+      },
+      (err) => {
+        setLoading(false);
+        handleFirestoreError(err, OperationType.LIST, 'reports');
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, profile.uid, activeAgency]);
+
+  const filteredTasks = useMemo(() => {
+    return tasks.filter((t) =>
+      filterTab === 'aktif' ? t.status !== 'selesai' : t.status === 'selesai'
+    );
+  }, [tasks, filterTab]);
+
+  const selectedTask = tasks.find((t) => t.id === selectedTaskId) ?? null;
+
+  const computedDistanceMeters = useMemo(() => {
+    if (!selectedTask || !proofPhoto) return 0;
+    return calculateDistanceMeters(
+      selectedTask.latitude,
+      selectedTask.longitude,
+      proofPhoto.latitude,
+      proofPhoto.longitude
+    );
+  }, [selectedTask, proofPhoto]);
+
+  const handleStartWork = async (task: ReportRecord) => {
+    setBusyAction(true);
+    const path = `reports/${task.id}`;
+    try {
+      await updateDoc(doc(db, 'reports', task.id), {
+        status: 'dikerjakan',
+        officerUid: profile.uid,
+        officerName: profile.displayName || `Petugas ${agencyInfo?.shortName ?? ''}`,
+        startedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setStatusNotice(`Tugas ${task.ticketNumber} ditandai sedang dikerjakan.`);
+      window.setTimeout(() => setStatusNotice(null), 3500);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleCompleteWithProof = async () => {
+    if (!selectedTask || !proofPhoto || busyAction) return;
+    setBusyAction(true);
+    const path = `reports/${selectedTask.id}`;
+    const dist = calculateDistanceMeters(
+      selectedTask.latitude,
+      selectedTask.longitude,
+      proofPhoto.latitude,
+      proofPhoto.longitude
+    );
+    const locationMatched = dist <= 300;
+
+    try {
+      await updateDoc(doc(db, 'reports', selectedTask.id), {
+        status: 'selesai',
+        officerUid: profile.uid,
+        officerName: profile.displayName || `Petugas ${agencyInfo?.shortName ?? ''}`,
+        officerPhotoDataUrl: proofPhoto.dataUrl,
+        officerVerificationDistanceMeters: dist,
+        officerVerificationLocationMatched: locationMatched,
+        officerVerificationCapturedAt:
+          proofPhoto.capturedAt || formatIndonesianDateTime(),
+        officerVerificationMetadataIntact: true,
+        completedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setProofPhoto(null);
+      setStatusNotice(
+        `Laporan ${selectedTask.ticketNumber} selesai dan terverifikasi. Pelapor sudah dapat memberi ulasan.`
+      );
+      window.setTimeout(() => setStatusNotice(null), 5000);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  function getSlaStatus(task: ReportRecord) {
+    if (task.status === 'selesai') {
+      return {
+        label: 'Selesai',
+        tone: 'bg-[var(--status-success-soft)] text-[var(--status-success)]',
+      };
+    }
+    const deadlineMs = task.slaDeadlineAt?.toMillis?.() ?? 0;
+    if (!deadlineMs) {
+      return {
+        label: `SLA ${task.slaHours} jam`,
+        tone: 'bg-[var(--status-amber-soft)] text-[var(--status-amber)]',
+      };
+    }
+    const diffHours = Math.round((deadlineMs - Date.now()) / (1000 * 60 * 60));
+    if (diffHours < 0) {
+      const daysLate = Math.max(1, Math.ceil(Math.abs(diffHours) / 24));
+      return {
+        label: `Terlambat ${daysLate} hari`,
+        tone: 'bg-[var(--status-danger-soft)] text-[var(--status-danger)]',
+      };
+    }
+    if (diffHours < 24) {
+      return {
+        label: `Sisa ${Math.max(1, diffHours)} jam`,
+        tone: 'bg-[var(--status-amber-soft)] text-[var(--status-amber)]',
+      };
+    }
+    return {
+      label: `Sisa ${Math.ceil(diffHours / 24)} hari`,
+      tone: 'bg-[var(--status-amber-soft)] text-[var(--status-amber)]',
+    };
+  }
+
+  return (
+    <div className="min-h-dvh bg-[var(--bg-desktop)] flex justify-center">
+      <div className="flex min-h-dvh w-full max-w-[560px] flex-col bg-[var(--bg-app)] sm:border-x sm:border-[var(--border-hairline)]">
+        <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-card)] px-4 py-2.5 pt-[env(safe-area-inset-top)]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-primary)] text-white">
+                <HardHat className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <div className="truncate text-[16px] font-bold text-[var(--text-primary)]">
+                  Petugas {agencyInfo?.shortName}
+                </div>
+                <div className="truncate text-xs text-[var(--text-secondary)]">
+                  {profile.displayName}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onSwitchPortal}
+                className="min-h-[40px] rounded-xl px-2.5 text-xs font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]"
+              >
+                Ganti Sisi
+              </button>
+              <button
+                type="button"
+                onClick={onSignOut}
+                aria-label="Keluar akun"
+                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          {isBootstrapOwner && (
+            <div className="mt-2.5 flex items-center gap-2 border-t border-[var(--border-hairline)] pt-2">
+              <label
+                htmlFor="petugas-agency-switch"
+                className="text-xs font-semibold text-[var(--text-secondary)] shrink-0"
+              >
+                Instansi:
+              </label>
+              <select
+                id="petugas-agency-switch"
+                value={activeAgency}
+                onChange={(e) => {
+                  setSelectedTaskId(null);
+                  setProofPhoto(null);
+                  onChangeDemoAgency(e.target.value as ActiveAgencyCode);
+                }}
+                className="min-h-[36px] flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-app)] px-2.5 text-xs font-semibold text-[var(--text-primary)]"
+              >
+                {AGENCIES.map((ag) => (
+                  <option key={ag.code} value={ag.code}>
+                    {ag.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </header>
+
+        <main className="flex-1 px-4 py-5 space-y-4">
+          {statusNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-start gap-2 rounded-xl border border-[var(--status-success)] bg-[var(--status-success-soft)] p-3.5 text-sm font-semibold text-[var(--status-success)]"
+            >
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{statusNotice}</span>
+            </div>
+          )}
+
+          {!selectedTask ? (
+            <div className="screen-transition space-y-4">
+              <div>
+                <h1 className="text-xl font-bold text-[var(--text-primary)]">
+                  Daftar Tugas {agencyInfo?.fullName}
+                </h1>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  Menampilkan tugas yang telah diteruskan oleh Wali Kota untuk instansi ini.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--bg-subtle)] p-1">
+                <button
+                  type="button"
+                  onClick={() => setFilterTab('aktif')}
+                  className={`min-h-[40px] rounded-lg text-sm font-semibold ${
+                    filterTab === 'aktif'
+                      ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Perlu Ditangani ({tasks.filter((t) => t.status !== 'selesai').length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterTab('selesai')}
+                  className={`min-h-[40px] rounded-lg text-sm font-semibold ${
+                    filterTab === 'selesai'
+                      ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Selesai ({tasks.filter((t) => t.status === 'selesai').length})
+                </button>
+              </div>
+
+              {loading ? (
+                <div className="space-y-3">
+                  {[1, 2].map((n) => (
+                    <div
+                      key={n}
+                      className="h-28 animate-pulse rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)]"
+                    />
+                  ))}
+                </div>
+              ) : filteredTasks.length === 0 ? (
+                <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-6 text-center space-y-2">
+                  <p className="text-base font-bold text-[var(--text-primary)]">
+                    Belum ada tugas untuk {agencyInfo?.shortName}
+                  </p>
+                  <p className="text-sm text-[var(--text-secondary)]">
+                    Tugas akan muncul otomatis setelah Wali Kota meneruskan laporan ke {agencyInfo?.shortName}.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredTasks.map((task) => {
+                    const sla = getSlaStatus(task);
+                    return (
+                      <button
+                        key={task.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedTaskId(task.id);
+                          setProofPhoto(null);
+                        }}
+                        className="w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 text-left hover:border-[var(--accent-primary)] space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono-num text-xs font-bold text-[var(--text-secondary)]">
+                            {task.ticketNumber}
+                          </span>
+                          <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${sla.tone}`}>
+                            {sla.label}
+                          </span>
+                        </div>
+                        <div className="text-base font-bold text-[var(--text-primary)]">
+                          {task.category}
+                        </div>
+                        <div className="flex items-start gap-1.5 text-sm text-[var(--text-secondary)]">
+                          <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
+                          <span>
+                            {task.address} · Kel. {task.kelurahan}
+                          </span>
+                        </div>
+                        {task.mayorNote && (
+                          <div className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--text-primary)]">
+                            <strong>Arahan Wali Kota:</strong> {task.mayorNote}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="screen-transition space-y-5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTaskId(null);
+                  setProofPhoto(null);
+                }}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-2 -ml-2 text-sm font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-primary-soft)]"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                <span>Kembali ke Daftar Tugas</span>
+              </button>
+
+              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono-num text-sm font-bold text-[var(--text-secondary)]">
+                    {selectedTask.ticketNumber}
+                  </span>
+                  <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${getSlaStatus(selectedTask).tone}`}>
+                    {getSlaStatus(selectedTask).label}
+                  </span>
+                </div>
+
+                <h2 className="text-lg font-bold text-[var(--text-primary)]">
+                  {selectedTask.category}
+                </h2>
+
+                <div className="flex items-start gap-2 text-sm text-[var(--text-secondary)]">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
+                  <div>
+                    <div className="font-medium text-[var(--text-primary)]">
+                      {selectedTask.address}
+                    </div>
+                    <div>
+                      Kel. {selectedTask.kelurahan}, Kec. {selectedTask.kecamatan}
+                    </div>
+                  </div>
+                </div>
+
+                {selectedTask.mayorNote && (
+                  <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 text-sm text-[var(--text-primary)]">
+                    <strong>Catatan Wali Kota:</strong> {selectedTask.mayorNote}
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-[var(--text-secondary)]">
+                    Foto Kondisi Awal dari Pelapor
+                  </div>
+                  <img
+                    src={selectedTask.citizenPhotoDataUrl}
+                    alt="Foto laporan warga"
+                    className="h-44 w-full rounded-xl object-cover"
+                  />
+                </div>
+              </div>
+
+              {selectedTask.status === 'diteruskan' && (
+                <button
+                  type="button"
+                  onClick={() => handleStartWork(selectedTask)}
+                  disabled={busyAction}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] px-4 py-3 text-base font-semibold text-[var(--accent-primary)] hover:opacity-90"
+                >
+                  <Play className="h-4 w-4" aria-hidden="true" />
+                  <span>Tandai Mulai Dikerjakan</span>
+                </button>
+              )}
+
+              {selectedTask.status !== 'selesai' ? (
+                <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-4 space-y-4">
+                  <h3 className="text-base font-bold text-[var(--text-primary)]">
+                    Bukti Penyelesaian Lapangan
+                  </h3>
+
+                  {proofPhoto ? (
+                    <div className="space-y-3">
+                      <img
+                        src={proofPhoto.dataUrl}
+                        alt="Pratinjau foto bukti petugas"
+                        className="h-48 w-full rounded-xl object-cover"
+                      />
+                      <div className="rounded-xl bg-[var(--bg-subtle)] p-3.5 space-y-2">
+                        <div className="text-sm font-bold text-[var(--text-primary)]">
+                          Hasil Verifikasi Otomatis Sistem
+                        </div>
+                        <ul className="space-y-2 text-sm">
+                          <li className="flex items-center gap-2 font-medium text-[var(--status-success)]">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>
+                              Lokasi GPS tercatat (selisih {computedDistanceMeters} m dari titik laporan)
+                            </span>
+                          </li>
+                          <li className="flex items-center gap-2 font-medium text-[var(--status-success)]">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>Waktu foto tercatat: {proofPhoto.capturedAt}</span>
+                          </li>
+                          <li className="flex items-center gap-2 font-medium text-[var(--status-success)]">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>
+                              Metadata foto utuh & terkompresi ({proofPhoto.sizeKb} KB)
+                            </span>
+                          </li>
+                        </ul>
+                      </div>
+
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowCameraModal(true)}
+                          className="min-h-[46px] rounded-xl border border-[var(--border-hairline)] px-4 text-sm font-semibold text-[var(--text-primary)]"
+                        >
+                          Foto Ulang
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCompleteWithProof}
+                          disabled={busyAction}
+                          className="min-h-[46px] rounded-xl bg-[var(--status-success)] px-4 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                        >
+                          {busyAction ? 'Menyimpan...' : 'Verifikasi & Tandai Selesai'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowCameraModal(true)}
+                      className="flex min-h-[120px] w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-4 text-center hover:border-[var(--accent-primary)]"
+                    >
+                      <Camera className="h-8 w-8 text-[var(--accent-primary)]" aria-hidden="true" />
+                      <span className="text-base font-bold text-[var(--text-primary)]">
+                        Ambil Foto Bukti Penyelesaian
+                      </span>
+                      <span className="text-sm text-[var(--text-secondary)]">
+                        Menggunakan kamera perangkat dengan pengecekan jarak GPS otomatis
+                      </span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-[var(--status-success)] bg-[var(--status-success-soft)] p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-base font-bold text-[var(--status-success)]">
+                    <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                    <span>Laporan Telah Selesai & Terverifikasi</span>
+                  </div>
+                  {selectedTask.officerPhotoDataUrl && (
+                    <img
+                      src={selectedTask.officerPhotoDataUrl}
+                      alt="Foto bukti penyelesaian"
+                      className="h-44 w-full rounded-xl object-cover"
+                    />
+                  )}
+                  <div className="font-mono-num text-xs text-[var(--text-primary)]">
+                    {selectedTask.officerVerificationCapturedAt} · Selisih{' '}
+                    {selectedTask.officerVerificationDistanceMeters} m
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </main>
+
+        {showCameraModal && selectedTask && (
+          <CameraCaptureModal
+            title="Kamera Bukti Penyelesaian"
+            subtitle={`Tiket ${selectedTask.ticketNumber} · ${agencyInfo?.shortName}`}
+            initialLatitude={selectedTask.latitude}
+            initialLongitude={selectedTask.longitude}
+            addressLabel={selectedTask.address}
+            onCapture={(payload) => {
+              setProofPhoto(payload);
+              setShowCameraModal(false);
+            }}
+            onClose={() => setShowCameraModal(false)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

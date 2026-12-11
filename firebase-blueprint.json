@@ -1,0 +1,361 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil peran pengguna pada portal Pelapor, Wali Kota, atau Petugas Instansi.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID Firebase Auth pemilik profil.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nama tampilan pengguna.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "URL avatar profil pengguna.",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["pelapor", "walikota", "petugas"],
+          "description": "Peran akses utama pengguna."
+        },
+        "assignedAgency": {
+          "type": "string",
+          "enum": ["none", "dishub", "dlh", "sda", "binamarga", "satpolpp"],
+          "description": "Instansi tugas khusus untuk peran petugas."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembuatan profil (server timestamp)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan profil terakhir (server timestamp)."
+        }
+      },
+      "required": ["uid", "displayName", "photoUrl", "role", "assignedAgency", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Informasi PII privat pengguna (email) yang terisolasi dari profil publik.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "updatedAt"]
+    },
+    "RoleAssignment": {
+      "title": "RoleAssignment",
+      "description": "Daftar otorisasi email untuk peran Wali Kota atau Petugas Instansi.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["walikota", "petugas"]
+        },
+        "assignedAgency": {
+          "type": "string",
+          "enum": ["none", "dishub", "dlh", "sda", "binamarga", "satpolpp"]
+        },
+        "assignedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "displayName", "role", "assignedAgency", "assignedByUid", "createdAt", "updatedAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Laporan pengaduan warga dengan lokasi GPS Google Maps, foto terkompresi, disposisi Wali Kota ke instansi, bukti petugas, dan ringkasan ulasan.",
+      "type": "object",
+      "properties": {
+        "ticketNumber": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^JKT-[A-Z0-9-]+$"
+        },
+        "reporterUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Lampu lalu lintas atau lampu jalan mati",
+            "Sampah menumpuk",
+            "Banjir atau genangan",
+            "Jalan atau trotoar rusak",
+            "Parkir liar"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["masuk", "diteruskan", "dikerjakan", "selesai"]
+        },
+        "recommendedAgency": {
+          "type": "string",
+          "enum": ["dishub", "dlh", "sda", "binamarga", "satpolpp"]
+        },
+        "assignedAgency": {
+          "type": "string",
+          "enum": ["none", "dishub", "dlh", "sda", "binamarga", "satpolpp"]
+        },
+        "assignedAgencyName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "mayorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "mayorNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "latitude": {
+          "type": "number"
+        },
+        "longitude": {
+          "type": "number"
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "kelurahan": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "kecamatan": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "citizenPhotoDataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 350000
+        },
+        "citizenPhotoCapturedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "citizenPhotoSizeKb": {
+          "type": "number"
+        },
+        "officerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "officerName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "officerPhotoDataUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "officerVerificationDistanceMeters": {
+          "type": "number"
+        },
+        "officerVerificationLocationMatched": {
+          "type": "boolean"
+        },
+        "officerVerificationCapturedAt": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "officerVerificationMetadataIntact": {
+          "type": "boolean"
+        },
+        "hasReview": {
+          "type": "boolean"
+        },
+        "reviewRating": {
+          "type": "number"
+        },
+        "slaHours": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "slaDeadlineAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "forwardedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ticketNumber",
+        "reporterUid",
+        "reporterName",
+        "category",
+        "description",
+        "status",
+        "recommendedAgency",
+        "assignedAgency",
+        "assignedAgencyName",
+        "mayorUid",
+        "mayorNote",
+        "latitude",
+        "longitude",
+        "address",
+        "kelurahan",
+        "kecamatan",
+        "citizenPhotoDataUrl",
+        "citizenPhotoCapturedAt",
+        "citizenPhotoSizeKb",
+        "officerUid",
+        "officerName",
+        "officerPhotoDataUrl",
+        "officerVerificationDistanceMeters",
+        "officerVerificationLocationMatched",
+        "officerVerificationCapturedAt",
+        "officerVerificationMetadataIntact",
+        "hasReview",
+        "reviewRating",
+        "slaHours",
+        "createdAt",
+        "slaDeadlineAt",
+        "updatedAt"
+      ]
+    },
+    "ReportReview": {
+      "title": "ReportReview",
+      "description": "Ulasan pelapor setelah laporan selesai berisi rating bintang, komentar, dan foto hasil akhir.",
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "rating": {
+          "type": "number"
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "afterPhotoDataUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reportId",
+        "reporterUid",
+        "reporterName",
+        "rating",
+        "comment",
+        "afterPhotoDataUrl",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil pengguna dan peran akses (Pelapor, Wali Kota, atau Petugas)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Email privat pengguna yang terisolasi dari koleksi utama."
+    },
+    "/roleAssignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/RoleAssignment" },
+      "description": "Daftar penugasan peran Wali Kota dan Petugas per instansi."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Laporan pengaduan masyarakat dengan siklus disposisi Wali Kota dan penyelesaian Petugas."
+    },
+    "/reports/{reportId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ReportReview" },
+      "description": "Ulasan warga untuk laporan yang sudah berstatus selesai."
+    }
+  }
+}
