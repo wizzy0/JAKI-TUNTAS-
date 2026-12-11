@@ -150,9 +150,25 @@ export function PetugasPortal({
       ...requiredKeys,
       'forwardedAt', 'startedAt', 'completedAt',
     ]);
+    const validCategories = new Set([
+      'Lampu lalu lintas atau lampu jalan mati',
+      'Sampah menumpuk',
+      'Banjir atau genangan',
+      'Jalan atau trotoar rusak',
+      'Parkir liar',
+    ]);
+    const validAgencies = new Set(['dishub', 'dlh', 'sda', 'binamarga', 'satpolpp']);
+    const isTs = (v: unknown) =>
+      Boolean(v && typeof (v as { toMillis?: unknown }).toMillis === 'function');
     const failures: string[] = [];
 
-    if (!currentUid) failures.push('auth.currentUser null');
+    if (!currentUid) failures.push('auth.currentUser=null');
+    if (auth.currentUser?.emailVerified !== true) {
+      failures.push(`emailVerified=${String(auth.currentUser?.emailVerified)}`);
+    }
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(task.id)) {
+      failures.push('reportId');
+    }
     for (const k of requiredKeys) {
       if (!(k in merged)) failures.push(`missing:${k}`);
     }
@@ -162,20 +178,49 @@ export function PetugasPortal({
     if (!['diteruskan', 'dikerjakan'].includes(String(existingData.status))) {
       failures.push(`existing.status=${String(existingData.status)}`);
     }
-    if (!['dishub', 'dlh', 'sda', 'binamarga', 'satpolpp'].includes(String(existingData.assignedAgency))) {
+    if (!validAgencies.has(String(existingData.assignedAgency))) {
       failures.push(`existing.assignedAgency=${String(existingData.assignedAgency)}`);
     }
-    if (typeof merged.ticketNumber !== 'string' || !/^JKT-[A-Z0-9-]+$/.test(merged.ticketNumber)) {
-      failures.push('ticketNumber');
+    if (
+      typeof merged.ticketNumber !== 'string' ||
+      merged.ticketNumber.length < 6 ||
+      merged.ticketNumber.length > 24 ||
+      !/^JKT-[A-Z0-9-]+$/.test(merged.ticketNumber)
+    ) {
+      failures.push(`ticketNumber(${String(merged.ticketNumber ?? '')})`);
+    }
+    if (
+      typeof merged.reporterUid !== 'string' ||
+      !/^[a-zA-Z0-9_-]{1,128}$/.test(merged.reporterUid)
+    ) {
+      failures.push('reporterUid');
     }
     if (typeof merged.reporterName !== 'string' || merged.reporterName.length < 1 || merged.reporterName.length > 80) {
       failures.push(`reporterName(${String(merged.reporterName ?? '').length})`);
     }
+    if (typeof merged.category !== 'string' || !validCategories.has(merged.category)) {
+      failures.push(`category(${String(merged.category)})`);
+    }
     if (typeof merged.description !== 'string' || merged.description.length > 1000) {
       failures.push(`description(${String(merged.description ?? '').length})`);
     }
+    if (typeof merged.recommendedAgency !== 'string' || !validAgencies.has(merged.recommendedAgency)) {
+      failures.push(`recommendedAgency(${String(merged.recommendedAgency)})`);
+    }
+    if (typeof merged.assignedAgencyName !== 'string' || merged.assignedAgencyName.length > 80) {
+      failures.push(`assignedAgencyName(${String(merged.assignedAgencyName ?? '').length})`);
+    }
+    if (typeof merged.mayorUid !== 'string' || merged.mayorUid.length > 128) {
+      failures.push('mayorUid');
+    }
     if (typeof merged.mayorNote !== 'string' || merged.mayorNote.length > 500) {
       failures.push(`mayorNote(${String(merged.mayorNote ?? '').length})`);
+    }
+    if (typeof merged.latitude !== 'number' || merged.latitude < -90 || merged.latitude > 90) {
+      failures.push(`latitude(${String(merged.latitude)})`);
+    }
+    if (typeof merged.longitude !== 'number' || merged.longitude < -180 || merged.longitude > 180) {
+      failures.push(`longitude(${String(merged.longitude)})`);
     }
     if (typeof merged.address !== 'string' || merged.address.length < 1 || merged.address.length > 300) {
       failures.push(`address(${String(merged.address ?? '').length})`);
@@ -194,6 +239,13 @@ export function PetugasPortal({
       failures.push(`citizenPhotoDataUrl(${String(merged.citizenPhotoDataUrl ?? '').length})`);
     }
     if (
+      typeof merged.citizenPhotoCapturedAt !== 'string' ||
+      merged.citizenPhotoCapturedAt.length < 1 ||
+      merged.citizenPhotoCapturedAt.length > 60
+    ) {
+      failures.push(`citizenPhotoCapturedAt(${String(merged.citizenPhotoCapturedAt ?? '').length})`);
+    }
+    if (
       typeof merged.citizenPhotoSizeKb !== 'number' ||
       merged.citizenPhotoSizeKb < 1 ||
       merged.citizenPhotoSizeKb > 700
@@ -202,6 +254,12 @@ export function PetugasPortal({
     }
     if (typeof merged.slaHours !== 'number' || merged.slaHours < 24 || merged.slaHours > 168) {
       failures.push(`slaHours(${String(merged.slaHours)})`);
+    }
+    if (typeof merged.hasReview !== 'boolean') {
+      failures.push(`hasReview(${typeof merged.hasReview})`);
+    }
+    if (typeof merged.reviewRating !== 'number' || merged.reviewRating < 0 || merged.reviewRating > 5) {
+      failures.push(`reviewRating(${String(merged.reviewRating)})`);
     }
     if (merged.officerUid !== currentUid) {
       failures.push('officerUidMismatch');
@@ -223,6 +281,12 @@ export function PetugasPortal({
     ) {
       failures.push(`distance(${String(merged.officerVerificationDistanceMeters)})`);
     }
+    if (typeof merged.officerVerificationLocationMatched !== 'boolean') {
+      failures.push('officerVerificationLocationMatched');
+    }
+    if (typeof merged.officerVerificationMetadataIntact !== 'boolean') {
+      failures.push('officerVerificationMetadataIntact');
+    }
     if (
       typeof merged.officerVerificationCapturedAt !== 'string' ||
       merged.officerVerificationCapturedAt.length < 1 ||
@@ -230,24 +294,24 @@ export function PetugasPortal({
     ) {
       failures.push(`capturedAt(${String(merged.officerVerificationCapturedAt ?? '').length})`);
     }
-    if (!existingData.createdAt || !existingData.slaDeadlineAt || !existingData.updatedAt) {
-      failures.push('missingTimestamp');
+    if (!isTs(existingData.createdAt) || !isTs(existingData.slaDeadlineAt) || !isTs(existingData.updatedAt)) {
+      failures.push('invalidCoreTimestamp');
     }
-    if ('forwardedAt' in existingData && !existingData.forwardedAt) {
+    if ('forwardedAt' in existingData && !isTs(existingData.forwardedAt)) {
       failures.push('invalidForwardedAt');
     }
-    if ('startedAt' in existingData && !existingData.startedAt) {
+    if ('startedAt' in existingData && !isTs(existingData.startedAt)) {
       failures.push('invalidStartedAt');
     }
-    if ('completedAt' in existingData && !existingData.completedAt) {
+    if ('completedAt' in existingData && !isTs(existingData.completedAt)) {
       failures.push('invalidCompletedAt');
     }
 
     return {
       failures,
       summary: {
-        status: existingData.status,
-        assignedAgency: existingData.assignedAgency,
+        status: String(existingData.status),
+        assignedAgency: String(existingData.assignedAgency),
         existingKeys: Object.keys(existingData).length,
         photoChars: typeof merged.officerPhotoDataUrl === 'string' ? merged.officerPhotoDataUrl.length : -1,
         citizenPhotoChars: typeof existingData.citizenPhotoDataUrl === 'string' ? existingData.citizenPhotoDataUrl.length : -1,
@@ -339,15 +403,7 @@ export function PetugasPortal({
       updatedAt: serverTimestamp(),
     };
 
-    const diag = diagnoseReportCompletion(
-      selectedTask,
-      {
-        ...payload,
-        completedAt: new Date(),
-        updatedAt: new Date(),
-      },
-      currentUid
-    );
+    const diag = diagnoseReportCompletion(selectedTask, payload, currentUid);
 
     if (diag.failures.length > 0) {
       console.error('Report verification rule preflight mismatch:', JSON.stringify(diag));
@@ -367,7 +423,10 @@ export function PetugasPortal({
       window.setTimeout(() => setStatusNotice(null), 5000);
     } catch (err) {
       console.error('Report verification rejected by Firestore:', JSON.stringify(diag.summary));
-      setActionError(getFriendlyFirestoreErrorMessage(err));
+      const baseMsg = getFriendlyFirestoreErrorMessage(err);
+      setActionError(
+        `${baseMsg} (Info: status=${diag.summary.status}, instansi=${diag.summary.assignedAgency}, foto=${diag.summary.photoChars}B, jarak=${diag.summary.dist}m, terverifikasi=${String(diag.summary.emailVerified)})`
+      );
       handleFirestoreError(err, OperationType.UPDATE, path);
     } finally {
       setBusyAction(false);
