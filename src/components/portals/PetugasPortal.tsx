@@ -22,6 +22,7 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  auth,
   db,
   getFriendlyFirestoreErrorMessage,
   handleFirestoreError,
@@ -138,7 +139,7 @@ export function PetugasPortal({
         .slice(0, 80);
       await updateDoc(doc(db, 'reports', task.id), {
         status: 'dikerjakan',
-        officerUid: profile.uid,
+        officerUid: auth.currentUser?.uid || profile.uid,
         officerName: officerName || 'Petugas Lapangan',
         startedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -161,7 +162,7 @@ export function PetugasPortal({
       setActionError('Foto bukti belum valid. Silakan ambil ulang foto bukti penyelesaian.');
       return;
     }
-    if (proofPhoto.dataUrl.length > 350000) {
+    if (proofPhoto.dataUrl.length > 680000) {
       setActionError('Ukuran foto terlalu besar untuk disimpan. Silakan tekan "Foto Ulang".');
       return;
     }
@@ -187,7 +188,7 @@ export function PetugasPortal({
     try {
       await updateDoc(doc(db, 'reports', selectedTask.id), {
         status: 'selesai',
-        officerUid: profile.uid,
+        officerUid: auth.currentUser?.uid || profile.uid,
         officerName,
         officerPhotoDataUrl: proofPhoto.dataUrl,
         officerVerificationDistanceMeters: dist,

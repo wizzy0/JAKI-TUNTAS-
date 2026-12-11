@@ -164,12 +164,12 @@ service cloud.firestore {
         && data.address is string && data.address.size() >= 1 && data.address.size() <= 300
         && data.kelurahan is string && data.kelurahan.size() >= 1 && data.kelurahan.size() <= 100
         && data.kecamatan is string && data.kecamatan.size() >= 1 && data.kecamatan.size() <= 100
-        && data.citizenPhotoDataUrl is string && data.citizenPhotoDataUrl.size() >= 20 && data.citizenPhotoDataUrl.size() <= 350000
+        && data.citizenPhotoDataUrl is string && data.citizenPhotoDataUrl.size() >= 20 && data.citizenPhotoDataUrl.size() <= 700000
         && data.citizenPhotoCapturedAt is string && data.citizenPhotoCapturedAt.size() >= 1 && data.citizenPhotoCapturedAt.size() <= 60
-        && data.citizenPhotoSizeKb is number && data.citizenPhotoSizeKb >= 1 && data.citizenPhotoSizeKb <= 500
+        && data.citizenPhotoSizeKb is number && data.citizenPhotoSizeKb >= 1 && data.citizenPhotoSizeKb <= 700
         && data.officerUid is string && data.officerUid.size() <= 128
         && data.officerName is string && data.officerName.size() <= 80
-        && data.officerPhotoDataUrl is string && data.officerPhotoDataUrl.size() <= 350000
+        && data.officerPhotoDataUrl is string && data.officerPhotoDataUrl.size() <= 700000
         && data.officerVerificationDistanceMeters is number && data.officerVerificationDistanceMeters >= -1 && data.officerVerificationDistanceMeters <= 25000000
         && data.officerVerificationLocationMatched is bool
         && data.officerVerificationCapturedAt is string && data.officerVerificationCapturedAt.size() <= 60
@@ -197,7 +197,7 @@ service cloud.firestore {
         && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80
         && data.rating is number && data.rating >= 1 && data.rating <= 5
         && data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 1000
-        && data.afterPhotoDataUrl is string && data.afterPhotoDataUrl.size() <= 350000
+        && data.afterPhotoDataUrl is string && data.afterPhotoDataUrl.size() <= 700000
         && data.createdAt is timestamp;
     }
 
