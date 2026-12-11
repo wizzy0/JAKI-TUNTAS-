@@ -26,7 +26,13 @@ import {
   Timestamp,
   updateDoc,
 } from 'firebase/firestore';
-import { db, emailToAssignmentId, handleFirestoreError, OperationType } from '../../firebase';
+import {
+  db,
+  emailToAssignmentId,
+  getFriendlyFirestoreErrorMessage,
+  handleFirestoreError,
+  OperationType,
+} from '../../firebase';
 import {
   ActiveAgencyCode,
   AGENCIES,
@@ -64,6 +70,7 @@ export function WalikotaPortal({
   const [slaHoursByReport, setSlaHoursByReport] = useState<Record<string, number>>({});
   const [forwardingId, setForwardingId] = useState<string | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Role management state
   const [assignments, setAssignments] = useState<RoleAssignment[]>([]);
@@ -227,6 +234,7 @@ export function WalikotaPortal({
     const deadlineMs = createdMs + slaHours * 3600 * 1000;
     const note = (noteByReport[report.id] ?? '').trim();
 
+    setActionError(null);
     setForwardingId(report.id);
     const path = `reports/${report.id}`;
     try {
@@ -246,6 +254,7 @@ export function WalikotaPortal({
       );
       window.setTimeout(() => setActionToast(null), 4000);
     } catch (err) {
+      setActionError(getFriendlyFirestoreErrorMessage(err));
       handleFirestoreError(err, OperationType.UPDATE, path);
     } finally {
       setForwardingId(null);
@@ -260,6 +269,7 @@ export function WalikotaPortal({
 
     const assignmentId = emailToAssignmentId(cleanEmail);
     const targetAgency: AgencyCode = newRole === 'petugas' ? newAgency : 'none';
+    setActionError(null);
     setSavingRole(true);
 
     try {
@@ -277,6 +287,7 @@ export function WalikotaPortal({
       setActionToast(`Otorisasi untuk ${cleanEmail} berhasil disimpan.`);
       window.setTimeout(() => setActionToast(null), 4000);
     } catch (err) {
+      setActionError(getFriendlyFirestoreErrorMessage(err));
       handleFirestoreError(err, OperationType.WRITE, `roleAssignments/${assignmentId}`);
     } finally {
       setSavingRole(false);
@@ -288,6 +299,7 @@ export function WalikotaPortal({
     role: UserProfile['role'],
     assignedAgency: AgencyCode
   ) => {
+    setActionError(null);
     const safeAgency: AgencyCode =
       role === 'petugas'
         ? assignedAgency === 'none'
@@ -303,14 +315,17 @@ export function WalikotaPortal({
       setActionToast(`Peran ${targetUser.displayName} diperbarui.`);
       window.setTimeout(() => setActionToast(null), 3500);
     } catch (err) {
+      setActionError(getFriendlyFirestoreErrorMessage(err));
       handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
     }
   };
 
   const handleDeleteAssignment = async (assignmentId: string) => {
+    setActionError(null);
     try {
       await deleteDoc(doc(db, 'roleAssignments', assignmentId));
     } catch (err) {
+      setActionError(getFriendlyFirestoreErrorMessage(err));
       handleFirestoreError(err, OperationType.DELETE, `roleAssignments/${assignmentId}`);
     }
   };
@@ -429,6 +444,16 @@ export function WalikotaPortal({
           >
             <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{actionToast}</span>
+          </div>
+        )}
+
+        {actionError && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-xl border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-4 py-3 text-sm font-semibold text-[var(--status-danger)]"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{actionError}</span>
           </div>
         )}
 

@@ -1,11 +1,39 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import localAppletConfig from 'virtual:firebase-config';
 
-const app = initializeApp(firebaseConfig);
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || localAppletConfig.apiKey || '',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || localAppletConfig.authDomain || '',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || localAppletConfig.projectId || '',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || localAppletConfig.storageBucket || '',
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || localAppletConfig.messagingSenderId || '',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || localAppletConfig.appId || '',
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || localAppletConfig.measurementId || '',
+  firestoreDatabaseId:
+    import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || localAppletConfig.firestoreDatabaseId || '',
+};
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId
+);
+
+const app = initializeApp(
+  isFirebaseConfigured
+    ? firebaseConfig
+    : {
+        apiKey: 'unconfigured',
+        authDomain: 'unconfigured.firebaseapp.com',
+        projectId: 'unconfigured',
+        appId: '1:0:web:0',
+      }
+);
+
+export const db = firebaseConfig.firestoreDatabaseId
+  ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+  : getFirestore(app);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -62,7 +90,24 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function getFriendlyFirestoreErrorMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  if (raw.includes('permission-denied') || raw.includes('missing or insufficient permissions')) {
+    return 'Izin database ditolak. Pastikan peran akun Anda sesuai atau ukuran foto berada di bawah batas.';
+  }
+  if (raw.includes('invalid-argument') || raw.includes('exceeds the maximum allowed size')) {
+    return 'Data atau ukuran foto melebihi batas penyimpanan. Silakan ambil ulang foto.';
+  }
+  if (raw.includes('unavailable') || raw.includes('offline') || raw.includes('network')) {
+    return 'Koneksi ke database sedang terganggu. Periksa internet Anda lalu coba lagi.';
+  }
+  return 'Gagal menyimpan perubahan ke database. Silakan coba lagi.';
+}
+
 export async function testFirestoreConnection(): Promise<boolean> {
+  if (!isFirebaseConfigured) {
+    return false;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;

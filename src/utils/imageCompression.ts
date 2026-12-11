@@ -7,6 +7,7 @@ export interface CompressedImageResult {
 
 const DEFAULT_MAX_DIMENSION = 1024;
 const TARGET_MAX_BYTES = 135 * 1024; // ~135 KB keeps Firestore docs compact and fast on mobile
+const HARD_MAX_DATA_URL_LENGTH = 320000; // Stay strictly under firestore.rules 350,000 char limit
 
 function estimateDataUrlBytes(dataUrl: string): number {
   const base64Part = dataUrl.split(',')[1] ?? '';
@@ -44,17 +45,18 @@ function encodeWithTargetSize(
   let currentMaxDim = maxDimension;
   let bestResult: CompressedImageResult | null = null;
 
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     const { canvas, width, height } = drawResizedToCanvas(
       source,
       srcWidth,
       srcHeight,
       currentMaxDim
     );
-    const qualities = [0.8, 0.68, 0.56, 0.45];
+    const qualities = pass < 2 ? [0.8, 0.68, 0.56, 0.45] : [0.5, 0.4, 0.32];
 
     for (const q of qualities) {
       const dataUrl = canvas.toDataURL('image/jpeg', q);
+      if (dataUrl.length < 20) continue;
       const bytes = estimateDataUrlBytes(dataUrl);
       const result: CompressedImageResult = {
         dataUrl,
@@ -62,28 +64,30 @@ function encodeWithTargetSize(
         width,
         height,
       };
-      bestResult = result;
-      if (bytes <= TARGET_MAX_BYTES) {
+      if (!bestResult || dataUrl.length < bestResult.dataUrl.length) {
+        bestResult = result;
+      }
+      if (bytes <= TARGET_MAX_BYTES && dataUrl.length <= HARD_MAX_DATA_URL_LENGTH) {
         return result;
       }
     }
-    currentMaxDim = Math.round(currentMaxDim * 0.72);
+    currentMaxDim = Math.max(320, Math.round(currentMaxDim * 0.7));
   }
 
-  return (
-    bestResult ?? {
-      dataUrl: '',
-      sizeKb: 1,
-      width: 0,
-      height: 0,
-    }
-  );
+  if (!bestResult || bestResult.dataUrl.length < 20) {
+    throw new Error('Gagal memproses foto kamera. Silakan coba foto ulang.');
+  }
+  if (bestResult.dataUrl.length > 345000) {
+    throw new Error('Ukuran foto terlalu besar setelah kompresi. Coba ambil ulang foto.');
+  }
+  return bestResult;
 }
 
 export function compressVideoFrame(video: HTMLVideoElement): CompressedImageResult {
-  const width = video.videoWidth || 1280;
-  const height = video.videoHeight || 720;
-  return encodeWithTargetSize(video, width, height);
+  if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+    throw new Error('Kamera belum siap menangkap gambar. Tunggu pratinjau muncul lalu coba lagi.');
+  }
+  return encodeWithTargetSize(video, video.videoWidth, video.videoHeight);
 }
 
 export async function compressImageFile(file: File): Promise<CompressedImageResult> {

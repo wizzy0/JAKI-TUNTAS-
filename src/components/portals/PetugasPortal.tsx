@@ -21,7 +21,12 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../../firebase';
+import {
+  db,
+  getFriendlyFirestoreErrorMessage,
+  handleFirestoreError,
+  OperationType,
+} from '../../firebase';
 import {
   ActiveAgencyCode,
   AGENCIES,
@@ -70,6 +75,7 @@ export function PetugasPortal({
   const [showCameraModal, setShowCameraModal] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!authReady || !profile.uid) return;
@@ -123,19 +129,24 @@ export function PetugasPortal({
   }, [selectedTask, proofPhoto]);
 
   const handleStartWork = async (task: ReportRecord) => {
+    setActionError(null);
     setBusyAction(true);
     const path = `reports/${task.id}`;
     try {
+      const officerName = (profile.displayName || `Petugas ${agencyInfo?.shortName ?? 'Lapangan'}`)
+        .trim()
+        .slice(0, 80);
       await updateDoc(doc(db, 'reports', task.id), {
         status: 'dikerjakan',
         officerUid: profile.uid,
-        officerName: profile.displayName || `Petugas ${agencyInfo?.shortName ?? ''}`,
+        officerName: officerName || 'Petugas Lapangan',
         startedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
       setStatusNotice(`Tugas ${task.ticketNumber} ditandai sedang dikerjakan.`);
       window.setTimeout(() => setStatusNotice(null), 3500);
     } catch (err) {
+      setActionError(getFriendlyFirestoreErrorMessage(err));
       handleFirestoreError(err, OperationType.UPDATE, path);
     } finally {
       setBusyAction(false);
@@ -144,26 +155,44 @@ export function PetugasPortal({
 
   const handleCompleteWithProof = async () => {
     if (!selectedTask || !proofPhoto || busyAction) return;
+    setActionError(null);
+
+    if (!proofPhoto.dataUrl || proofPhoto.dataUrl.length < 20) {
+      setActionError('Foto bukti belum valid. Silakan ambil ulang foto bukti penyelesaian.');
+      return;
+    }
+    if (proofPhoto.dataUrl.length > 350000) {
+      setActionError('Ukuran foto terlalu besar untuk disimpan. Silakan tekan "Foto Ulang".');
+      return;
+    }
+
     setBusyAction(true);
     const path = `reports/${selectedTask.id}`;
-    const dist = calculateDistanceMeters(
+    const rawDist = calculateDistanceMeters(
       selectedTask.latitude,
       selectedTask.longitude,
       proofPhoto.latitude,
       proofPhoto.longitude
     );
+    const dist = Number.isFinite(rawDist)
+      ? Math.max(0, Math.min(25000000, Math.round(rawDist)))
+      : 0;
     const locationMatched = dist <= 300;
+    const officerName =
+      (profile.displayName || `Petugas ${agencyInfo?.shortName ?? 'Lapangan'}`)
+        .trim()
+        .slice(0, 80) || 'Petugas Lapangan';
+    const capturedAt = (proofPhoto.capturedAt || formatIndonesianDateTime()).slice(0, 60);
 
     try {
       await updateDoc(doc(db, 'reports', selectedTask.id), {
         status: 'selesai',
         officerUid: profile.uid,
-        officerName: profile.displayName || `Petugas ${agencyInfo?.shortName ?? ''}`,
+        officerName,
         officerPhotoDataUrl: proofPhoto.dataUrl,
         officerVerificationDistanceMeters: dist,
         officerVerificationLocationMatched: locationMatched,
-        officerVerificationCapturedAt:
-          proofPhoto.capturedAt || formatIndonesianDateTime(),
+        officerVerificationCapturedAt: capturedAt,
         officerVerificationMetadataIntact: true,
         completedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -174,6 +203,7 @@ export function PetugasPortal({
       );
       window.setTimeout(() => setStatusNotice(null), 5000);
     } catch (err) {
+      setActionError(getFriendlyFirestoreErrorMessage(err));
       handleFirestoreError(err, OperationType.UPDATE, path);
     } finally {
       setBusyAction(false);
@@ -289,6 +319,16 @@ export function PetugasPortal({
             >
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{statusNotice}</span>
+            </div>
+          )}
+
+          {actionError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-[var(--status-danger)] bg-[var(--status-danger-soft)] p-3.5 text-sm font-semibold text-[var(--status-danger)]"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{actionError}</span>
             </div>
           )}
 
@@ -495,10 +535,23 @@ export function PetugasPortal({
                         </ul>
                       </div>
 
+                      {actionError && (
+                        <div
+                          role="alert"
+                          className="flex items-start gap-2 rounded-xl border border-[var(--status-danger)] bg-[var(--status-danger-soft)] p-3 text-sm font-semibold text-[var(--status-danger)]"
+                        >
+                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>{actionError}</span>
+                        </div>
+                      )}
+
                       <div className="grid gap-2 sm:grid-cols-2">
                         <button
                           type="button"
-                          onClick={() => setShowCameraModal(true)}
+                          onClick={() => {
+                            setActionError(null);
+                            setShowCameraModal(true);
+                          }}
                           className="min-h-[46px] rounded-xl border border-[var(--border-hairline)] px-4 text-sm font-semibold text-[var(--text-primary)]"
                         >
                           Foto Ulang

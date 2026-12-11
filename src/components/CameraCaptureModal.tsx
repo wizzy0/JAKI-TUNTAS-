@@ -125,6 +125,7 @@ export function CameraCaptureModal({
 
   const handleTakeSnapshot = async () => {
     if (!videoRef.current || isCompressing) return;
+    setCameraError(null);
     setIsCompressing(true);
     try {
       const compressed = compressVideoFrame(videoRef.current);
@@ -132,9 +133,11 @@ export function CameraCaptureModal({
         dataUrl: compressed.dataUrl,
         sizeKb: compressed.sizeKb,
         capturedAt: formatIndonesianDateTime(new Date()),
-        latitude: gpsCoords.lat,
-        longitude: gpsCoords.lng,
+        latitude: Number.isFinite(gpsCoords.lat) ? gpsCoords.lat : initialLatitude,
+        longitude: Number.isFinite(gpsCoords.lng) ? gpsCoords.lng : initialLongitude,
       });
+    } catch (err) {
+      setCameraError(err instanceof Error ? err.message : 'Gagal mengambil gambar dari kamera.');
     } finally {
       setIsCompressing(false);
     }
@@ -143,6 +146,7 @@ export function CameraCaptureModal({
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setCameraError(null);
     setIsCompressing(true);
     try {
       const compressed = await compressImageFile(file);
@@ -150,8 +154,8 @@ export function CameraCaptureModal({
         dataUrl: compressed.dataUrl,
         sizeKb: compressed.sizeKb,
         capturedAt: formatIndonesianDateTime(new Date()),
-        latitude: gpsCoords.lat,
-        longitude: gpsCoords.lng,
+        latitude: Number.isFinite(gpsCoords.lat) ? gpsCoords.lat : initialLatitude,
+        longitude: Number.isFinite(gpsCoords.lng) ? gpsCoords.lng : initialLongitude,
       });
     } catch (err) {
       setCameraError(err instanceof Error ? err.message : 'Gagal memproses foto.');
@@ -229,6 +233,15 @@ export function CameraCaptureModal({
             onChange={handleFileChange}
             className="hidden"
           />
+
+          {cameraState !== 'fallback' && cameraError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[var(--status-danger)] bg-[var(--status-danger-soft)] px-3 py-2 text-xs font-semibold text-[var(--status-danger)]"
+            >
+              {cameraError}
+            </div>
+          )}
 
           <div className="space-y-2.5">
             {cameraState === 'ready' && (

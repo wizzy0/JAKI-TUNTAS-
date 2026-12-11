@@ -18,6 +18,7 @@ import {
   emailToAssignmentId,
   googleProvider,
   handleFirestoreError,
+  isFirebaseConfigured,
   OperationType,
 } from './firebase';
 import {
@@ -137,6 +138,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!isFirebaseConfigured) {
+      setAuthReady(true);
+      setAuthError(
+        'Konfigurasi Firebase belum tersedia di environment hosting. Tambahkan variabel VITE_FIREBASE_* pada pengaturan Environment Variables.'
+      );
+      return;
+    }
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
@@ -162,6 +171,12 @@ export default function App() {
   }, [syncUserProfile]);
 
   const handleSignInGoogle = async () => {
+    if (!isFirebaseConfigured) {
+      setAuthError(
+        'Konfigurasi Firebase belum tersedia di environment hosting. Tambahkan variabel VITE_FIREBASE_* terlebih dahulu.'
+      );
+      return;
+    }
     setAuthError(null);
     setAuthLoading(true);
     try {
